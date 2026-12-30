@@ -1,0 +1,22 @@
+[project]
+name = "bodycount"
+sdk_version = "0.16.1"
+game_root = "assets"
+hook_sources = ["src"]
+
+[entrypoint]
+file_path = "assets/default.xex"
+out_directory_path = "generated/default"
+includes = ["default_functions.toml", "patches.toml"]
+
+# Same results as the console. With the default "fast", arm bones of enemies became NaN.
+[vector_math]
+vmaddfp = "exact"
+vnmsubfp = "exact"
+vmsum3fp128 = "exact"
+vmsum4fp128 = "exact"
+vrefp = "exact"
+vrsqrtefp = "exact"
+vexptefp = "exact"
+fres = "exact"
+frsqrte = "exact"

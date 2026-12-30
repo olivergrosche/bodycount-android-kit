@@ -1,0 +1,102 @@
+diff --git a/cmake/android/AndroidManifest.xml.in b/cmake/android/AndroidManifest.xml.in
+index 8cf4fad..201b9fc 100644
+--- a/cmake/android/AndroidManifest.xml.in
++++ b/cmake/android/AndroidManifest.xml.in
+@@ -5,14 +5,15 @@
+     <uses-permission android:name="android.permission.INTERNET" />
+ 
+     <application
+-        android:label="@apk_label@"
++        android:label="@apk_label@"@apk_icon@
+         android:allowBackup="false"
++        android:appCategory="game"
+         android:debuggable="true"
+         android:extractNativeLibs="true"
+         android:hasCode="true"
+         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+         <activity
+-            android:name="dev.rexglue.app.ReXActivity"
++            android:name="@apk_activity@"
+             android:exported="true"
+             android:launchMode="singleInstance"
+             android:screenOrientation="sensorLandscape"
+diff --git a/cmake/rexglue_android.cmake b/cmake/rexglue_android.cmake
+index f2e39ab..df67d8a 100644
+--- a/cmake/rexglue_android.cmake
++++ b/cmake/rexglue_android.cmake
+@@ -119,11 +119,11 @@ function (_rexglue_add_android_dex)
+       COMMAND
+         ${Java_JAVAC_EXECUTABLE} -encoding UTF-8 --release 17 -classpath
+         "${sdl_jar}${separator}${_rexglue_android_platform_jar}" -d "${dir}/classes"
+-        "${_rexglue_android_activity}"
++        "${_rexglue_android_activity}" ${REXGLUE_ANDROID_JAVA}
+       COMMAND ${Java_JAR_EXECUTABLE} cf "${dir}/rexglue.jar" -C "${dir}/classes" .
+       COMMAND ${_rexglue_android_d8} --min-api ${_rexglue_android_api} --lib
+               "${_rexglue_android_platform_jar}" --output "${dir}" "${dir}/rexglue.jar" "${sdl_jar}"
+-      DEPENDS "${_rexglue_android_activity}" "${sdl_jar}"
++      DEPENDS "${_rexglue_android_activity}" ${REXGLUE_ANDROID_JAVA} "${sdl_jar}"
+       COMMENT "Compiling the Android activity and the SDL classes to classes.dex"
+       VERBATIM
+     )
+@@ -236,6 +236,16 @@ function (_rexglue_android_apk_manifest dir target_name apk_package apk_label)
+     list(APPEND apk_libraries "$<TARGET_FILE_NAME:${library}>")
+   endforeach ()
+   list(JOIN apk_libraries "," apk_libraries)
++  # A project may add Java files in REXGLUE_ANDROID_JAVA and name its own activity.
++  set(apk_activity "dev.rexglue.app.ReXActivity")
++  if (REXGLUE_ANDROID_ACTIVITY)
++    set(apk_activity "${REXGLUE_ANDROID_ACTIVITY}")
++  endif ()
++  # A project may name a resource folder in REXGLUE_ANDROID_RES and an icon in REXGLUE_ANDROID_ICON.
++  set(apk_icon "")
++  if (REXGLUE_ANDROID_ICON)
++    set(apk_icon "\n        android:icon=\"${REXGLUE_ANDROID_ICON}\"")
++  endif ()
+   configure_file("${_rexglue_android_manifest}" "${dir}/AndroidManifest.xml.in" @ONLY)
+   file(
+     GENERATE
+@@ -283,6 +293,26 @@ function (rexglue_add_android_apk apk_name)
+   set(out "${dir}/$<CONFIG>")
+   set(stage "${out}/stage")
+   set(abi_dir "${stage}/lib/${ANDROID_ABI}")
++  # REXGLUE_ANDROID_VERSION_CODE and REXGLUE_ANDROID_VERSION_NAME set the version of the APK.
++  set(link_extra "")
++  if (REXGLUE_ANDROID_VERSION_CODE)
++    list(APPEND link_extra --version-code ${REXGLUE_ANDROID_VERSION_CODE} --version-name
++         ${REXGLUE_ANDROID_VERSION_NAME}
++    )
++  endif ()
++  set(res_files "")
++  set(res_zip "")
++  if (REXGLUE_ANDROID_RES)
++    file(GLOB_RECURSE res_files CONFIGURE_DEPENDS "${REXGLUE_ANDROID_RES}/*.*")
++    set(res_zip "${dir}/res.zip")
++    add_custom_command(
++      OUTPUT "${res_zip}"
++      COMMAND ${_rexglue_android_aapt2} compile --dir "${REXGLUE_ANDROID_RES}" -o "${res_zip}"
++      DEPENDS ${res_files}
++      COMMENT "Compiling the Android resources"
++      VERBATIM
++    )
++  endif ()
+   add_custom_command(
+     OUTPUT "${out}/${apk_name}.apk"
+     COMMAND ${CMAKE_COMMAND} -E rm -rf "${stage}" "${out}/unaligned.apk" "${out}/aligned.apk"
+@@ -290,7 +320,7 @@ function (rexglue_add_android_apk apk_name)
+     COMMAND
+       ${_rexglue_android_aapt2} link -I "${_rexglue_android_platform_jar}" --manifest
+       "${out}/AndroidManifest.xml" --min-sdk-version ${_rexglue_android_api} --target-sdk-version
+-      ${_rexglue_android_api} $<$<CONFIG:Debug>:--debug-mode> -o "${out}/unaligned.apk"
++      ${_rexglue_android_api} $<$<CONFIG:Debug>:--debug-mode> ${link_extra} -o "${out}/unaligned.apk" ${res_zip}
+     COMMAND ${CMAKE_COMMAND} -E copy "${_rexglue_android_dex}" "${stage}/classes.dex"
+     COMMAND ${CMAKE_COMMAND} -E copy ${libraries} "${abi_dir}"
+     COMMAND ${Java_JAR_EXECUTABLE} --update --no-manifest --file "${out}/unaligned.apk" -C
+@@ -301,7 +331,7 @@ function (rexglue_add_android_apk apk_name)
+       --key-pass pass:android --ks-key-alias androiddebugkey --out "${out}/${apk_name}.apk"
+       "${out}/aligned.apk"
+     DEPENDS "${out}/AndroidManifest.xml" "${_rexglue_android_dex}" "${_rexglue_android_keystore}"
+-            ${library_files}
++            ${library_files} ${res_zip}
+     COMMENT "Packaging ${apk_name}.apk"
+     COMMAND_EXPAND_LISTS VERBATIM
+   )

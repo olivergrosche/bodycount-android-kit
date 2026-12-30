@@ -1,0 +1,23 @@
+diff --git a/src/apu/audio_system.cpp b/src/apu/audio_system.cpp
+index c90b8cb..6a784aa 100644
+--- a/src/apu/audio_system.cpp
++++ b/src/apu/audio_system.cpp
+@@ -279,7 +279,17 @@ Result<void> AudioSystem::Start(rex::apu::IAudioDriver* device) {
+     });
+   };
+ 
+-  const u32 wanted_channels = settings_.force_stereo.Get() ? 2u : rex::apu::kAudioFrameChannels;
++#if defined(__ANDROID__)
++  // AAudio opens six channels as an index mask (0x8000003F). The Android 16 mixer of the RedMagic
++  // tablet plays that as silence and reports no error, so the mix is always stereo here.
++  const bool stereo = true;
++#else
++  const bool stereo = settings_.force_stereo.Get();
++#endif
++  u32 wanted_channels = rex::apu::kAudioFrameChannels;
++  if (stereo) {
++    wanted_channels = 2;
++  }
+   if (s.driver) {
+     if (auto opened = s.driver->OpenDevice(wanted_channels, make_fill())) {
+       s.channels = *opened;

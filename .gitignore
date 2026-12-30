@@ -1,0 +1,13 @@
+# Game files and everything made from them: never commit or share
+app/assets/
+app/generated/
+app/out/
+*.iso
+*.xex
+*.apk
+*.keystore
+# SDK checkout, logs and test programs
+/sdk/
+/logs/
+tests/out/
+.DS_Store

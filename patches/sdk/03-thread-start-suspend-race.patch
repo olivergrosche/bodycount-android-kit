@@ -1,0 +1,52 @@
+diff --git a/src/base/threading_posix.cpp b/src/base/threading_posix.cpp
+index 41b9f7b..59dc464 100644
+--- a/src/base/threading_posix.cpp
++++ b/src/base/threading_posix.cpp
+@@ -1152,7 +1152,8 @@ class PosixCondition<Thread> : public PosixConditionBase {
+         signaled_(false),
+         exit_code_(0),
+         state_(State::kRunning),
+-        suspend_count_(0) {
++        suspend_count_(0),
++        past_start_wait_(true) {
+ #if defined(__APPLE__)
+     suspend_sem_ = CreateAnonymousSemaphore();
+ #else
+@@ -1466,6 +1467,11 @@ class PosixCondition<Thread> : public PosixConditionBase {
+         ++suspend_count_;
+         return true;
+       }
++      // The thread was resumed but still sleeps in its start wait with the suspend signal blocked.
++      // It would see suspend_count_ 1 there and miss the wakeup, so it cannot be parked yet.
++      if (!past_start_wait_) {
++        return false;
++      }
+       suspend_count_ = 1;
+       state_ = State::kSuspended;
+       token_owed_ = true;
+@@ -1627,6 +1633,8 @@ class PosixCondition<Thread> : public PosixConditionBase {
+   int exit_code_;
+   State state_;       /**< Protected by state_mutex_. */
+   u32 suspend_count_; /**< Protected by state_mutex_. */
++  /** True once the thread has left the wait of a suspended start. Protected by state_mutex_. */
++  bool past_start_wait_ = false;
+   /** True when a WaitSuspended() consumer will drain one suspend_sem_ token on 1 -> 0 Resume. */
+   bool token_owed_ = false;
+ #if defined(__APPLE__)
+@@ -2146,6 +2154,8 @@ void* PosixCondition<Thread>::ThreadStartRoutine(void* parameter) {
+     // Armed with the started state, or Resume sees suspend_count_ 0 and the wait never ends.
+     if (create_suspended) {
+       thread->handle_.suspend_count_ = 1;
++    } else {
++      thread->handle_.past_start_wait_ = true;
+     }
+     thread->handle_.state_signal_.notify_all();
+   }
+@@ -2154,6 +2164,7 @@ void* PosixCondition<Thread>::ThreadStartRoutine(void* parameter) {
+     std::unique_lock lock(thread->handle_.state_mutex_);
+     thread->handle_.state_mutex_.Wait(thread->handle_.state_signal_,
+                                       [thread] { return thread->handle_.suspend_count_ == 0; });
++    thread->handle_.past_start_wait_ = true;
+   }
+ 
+   i32 exit_code = 0;

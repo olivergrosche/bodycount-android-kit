@@ -1,0 +1,29 @@
+diff --git a/src/ui/sdl3/sdl3_ui_driver.cpp b/src/ui/sdl3/sdl3_ui_driver.cpp
+index 0175ee8..d002f41 100644
+--- a/src/ui/sdl3/sdl3_ui_driver.cpp
++++ b/src/ui/sdl3/sdl3_ui_driver.cpp
+@@ -1,5 +1,6 @@
+ #include "ui/sdl3/sdl3_ui_driver.h"
+ 
++#include <algorithm>
+ #include <array>
+ #include <cmath>
+ #include <cstring>
+@@ -857,8 +858,17 @@ bool SDL3UIDriver::WaitEvents(IUIEventListener& listener, u32 timeout_ms) {
+   State& s = *state_;
+   s.listener = &listener;
+   SDL_Event event;
++#if REX_PLATFORM_ANDROID
++  // SDL_WaitEventTimeout never sleeps here: the sentinel each pump adds wakes the wait at once.
++  bool got = SDL_PollEvent(&event);
++  if (!got && timeout_ms > 0) {
++    SDL_Delay(std::min<u32>(timeout_ms, 4));
++    got = SDL_PollEvent(&event);
++  }
++#else
+   const bool got = timeout_ms > 0 ? SDL_WaitEventTimeout(&event, static_cast<Sint32>(timeout_ms))
+                                   : SDL_PollEvent(&event);
++#endif
+   if (got) {
+     s.Process(event);
+     while (SDL_PollEvent(&event)) {

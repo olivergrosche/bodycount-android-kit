@@ -1,0 +1,23 @@
+diff --git a/src/gpu/xenos/shaders/hlsl_glsl.hlsli b/src/gpu/xenos/shaders/hlsl_glsl.hlsli
+index 52fb628..5f9c2dd 100644
+--- a/src/gpu/xenos/shaders/hlsl_glsl.hlsli
++++ b/src/gpu/xenos/shaders/hlsl_glsl.hlsli
+@@ -81,7 +81,17 @@
+   texelFetch(name, int2(position), int(sample_index))
+ #define XE_FETCH_BUFFER(name, position) texelFetch(name, int(position))
+ 
+-float2 XeHalf2ToFloat(uint halves) { return unpackHalf2x16(halves); }
++// Not unpackHalf2x16: the driver of the Adreno 840 (0x8034A02C) overwrites its operand with the first
++// result before it reads the second half, which broke one pixel in four of resolve_full_64bpp.
++float2 XeHalf2ToFloat(uint halves) {
++  uint2 codes = uint2(halves, halves >> 16u) & 0xFFFFu;
++  uint2 rest = codes & 0x7FFFu;
++  uint2 bits = (rest << 13u) + 0x38000000u;
++  bits = XE_SELECT(XE_GREATER_EQUAL(rest, uint2(0x7C00u, 0x7C00u)), (rest << 13u) | 0x7F800000u, bits);
++  uint2 small = asuint(float2(rest) * (1.0 / 16777216.0));
++  bits = XE_SELECT(XE_GREATER_EQUAL(rest, uint2(0x400u, 0x400u)), bits, small);
++  return asfloat(bits | ((codes & 0x8000u) << 16u));
++}
+ uint XeFloat2ToHalf(float2 floats) { return packHalf2x16(floats); }
+ 
+ #else

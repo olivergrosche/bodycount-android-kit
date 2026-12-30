@@ -1,0 +1,58 @@
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_device.cpp b/src/gpu/xenos/host/vulkan/vulkan_device.cpp
+index 669b8ef..414619a 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_device.cpp
++++ b/src/gpu/xenos/host/vulkan/vulkan_device.cpp
+@@ -399,6 +399,14 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+   device->queue_families_[device->queue_family_graphics_compute_].queues.resize(
+       std::max(static_cast<size_t>(1),
+                device->queue_families_[device->queue_family_graphics_compute_].queues.size()));
++#if REX_PLATFORM_ANDROID
++  // vkQueuePresentKHR of Android waits for the GPU to finish the previous frame. Presenting on a
++  // queue of its own keeps the lock of the drawing queue free during that wait.
++  if (with_swapchain &&
++      queue_families[device->queue_family_graphics_compute_].queueCount > 1) {
++    device->queue_families_[device->queue_family_graphics_compute_].queues.resize(2);
++  }
++#endif
+   if (device->queue_family_sparse_binding_ != UINT32_MAX) {
+     device->queue_families_[device->queue_family_sparse_binding_].queues.resize(
+         std::max(static_cast<size_t>(1),
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_device.h b/src/gpu/xenos/host/vulkan/vulkan_device.h
+index ab9213a..7b47768 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_device.h
++++ b/src/gpu/xenos/host/vulkan/vulkan_device.h
+@@ -350,6 +350,12 @@ class VulkanDevice : public rex::NonCopyable {
+     return GetQueueFamilies()[queue_family_index].queues[queue_index]->Acquire();
+   }
+ 
++  /** Acquires the last enabled queue of the family, which only presentation uses when there are two. */
++  Queue::Acquisition AcquirePresentQueue(const u32 queue_family_index) const {
++    return AcquireQueue(queue_family_index,
++                        static_cast<u32>(GetQueueFamilies()[queue_family_index].queues.size() - 1));
++  }
++
+   struct MemoryTypes {
+     u32 device_local = 0b0;
+     u32 host_visible = 0b0;
+diff --git a/src/gpu/xenos/host/vulkan/vulkan_presenter.cpp b/src/gpu/xenos/host/vulkan/vulkan_presenter.cpp
+index 34c3352..683c855 100644
+--- a/src/gpu/xenos/host/vulkan/vulkan_presenter.cpp
++++ b/src/gpu/xenos/host/vulkan/vulkan_presenter.cpp
+@@ -911,7 +911,7 @@ VkSwapchainKHR VulkanPresenter::PaintContext::PrepareForSwapchainRetirement() {
+   const VkDevice device = vulkan_device->GetDevice();
+   if (swapchain != VK_NULL_HANDLE) {
+     const VulkanDevice::Queue::Acquisition queue_acquisition =
+-        vulkan_device->AcquireQueue(present_queue_family, 0);
++        vulkan_device->AcquirePresentQueue(present_queue_family);
+     dfn.vkQueueWaitIdle(queue_acquisition.GetQueue());
+   }
+   for (VkSemaphore present_semaphore : swapchain_present_semaphores) {
+@@ -1464,7 +1464,7 @@ Presenter::PaintResult VulkanPresenter::DriverPaintAndPresent(bool execute_ui_dr
+   VkResult present_result;
+   {
+     const VulkanDevice::Queue::Acquisition queue_acquisition =
+-        vulkan_device_->AcquireQueue(paint_context_.present_queue_family, 0);
++        vulkan_device_->AcquirePresentQueue(paint_context_.present_queue_family);
+     present_result = dfn.vkQueuePresentKHR(queue_acquisition.GetQueue(), &present_info);
+   }
+   switch (present_result) {
